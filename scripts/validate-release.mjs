@@ -15,6 +15,24 @@ assert.ok(
 const m = JSON.parse(fs.readFileSync("data/manifest.json", "utf8"));
 assert.equal(m.preview, false, "Do not publish preview snapshots");
 assert.equal(m.audit.industryConflicts, 0);
+assert.ok(!m.products, "The public dashboard must use aggregates only");
+assert.equal(m.primaryBands?.sourceVersion, m.version);
+assert.equal(m.primaryBands.last, m.last);
+assert.ok(m.insights[m.last] && m.distribution.months[m.last]);
+for (const kind of ["industry", "brand", "price", "brandprice", "shop"])
+  assert.equal(m.sources[kind].last, m.last);
+for (const key of Object.keys(m.scopes)) {
+  const path = m.primaryBands.paths[key];
+  assert.ok(path && m.leaders[key] && m.priceLeaders[key]);
+  const read = (p) => JSON.parse(zlib.gunzipSync(fs.readFileSync("data/" + p)));
+  const primary = read(path), ranks = read(m.leaders[key]), prices = read(m.priceLeaders[key]);
+  for (const mode of ["mat", "month", "ytd"])
+    for (let mask = 1; mask <= 7; mask++) {
+      const k = mask + "|" + mode;
+      assert.equal(ranks[k].monthly.at(-1).month, m.last);
+      assert.ok(prices[k + "|all"] && primary[k]);
+    }
+}
 for (const kind of ["brand", "price", "brandprice"])
   assert.ok(Object.keys(m.files[kind] || {}).length > 0, kind + " missing");
 if (m.distribution)
@@ -32,6 +50,7 @@ if (m.competitionCubes)
 if (m.report)
   assert.equal(m.report.sourceVersion, m.version, "Report source mismatch");
 const paths = [
+  ...Object.values(m.primaryBands.paths),
   ...Object.values(m.report?.prices || {}),
   m.industry,
   m.brandIndex,

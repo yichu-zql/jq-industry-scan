@@ -10,6 +10,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 CACHE = pathlib.Path(os.environ.get('JQ_CACHE_DIR', str(ROOT / '.cache')))
 DATA = ROOT / 'data'
 PLATS = {'tmall': 0, 'jd': 1, 'douyin': 2}
+# Cap every fact query and its metadata at the same validated closed month.
+MONTH_FILTER = ' WHERE y_m <= ' + str(int(os.environ.get('JQ_CUTOFF', '999912')))
 CAT = 'jq_cate1,jq_cate2,jq_cate3'
 KEY = 'y_m,plat,' + CAT + ',cate1,cate2,cate3,cate4'
 KEY_GROUP = 'y_m,' + ','.join('BINARY '+s for s in KEY.split(',')[1:])
@@ -48,10 +50,10 @@ def scalar(c, sql):
 
 def industry(c):
     # Preserve rows with different platform-category paths. Collapse only identical business keys.
-    conflicts = scalar(c, 'SELECT COUNT(*) FROM (SELECT '+KEY+',COUNT(DISTINCT gmv) ng,COUNT(DISTINCT sales_num) nq FROM jq_sale_industry_m GROUP BY '+KEY_GROUP+' HAVING ng>1 OR nq>1) x')[0][0]
+    conflicts = scalar(c, 'SELECT COUNT(*) FROM (SELECT '+KEY+',COUNT(DISTINCT gmv) ng,COUNT(DISTINCT sales_num) nq FROM jq_sale_industry_m'+MONTH_FILTER+' GROUP BY '+KEY_GROUP+' HAVING ng>1 OR nq>1) x')[0][0]
     if conflicts:
         raise RuntimeError(f'{conflicts} conflicting industry keys: manual review required')
-    sql = 'SELECT '+CAT+',y_m,plat,SUM(gmv),SUM(sales_num),SUM(n),SUM(valid_g),SUM(valid_q) FROM (SELECT '+KEY+',MAX(gmv) gmv,MAX(sales_num) sales_num,COUNT(*) n,MAX(gmv IS NOT NULL) valid_g,MAX(sales_num IS NOT NULL) valid_q FROM jq_sale_industry_m GROUP BY '+KEY_GROUP+') t GROUP BY '+CAT+',y_m,plat'
+    sql = 'SELECT '+CAT+',y_m,plat,SUM(gmv),SUM(sales_num),SUM(n),SUM(valid_g),SUM(valid_q) FROM (SELECT '+KEY+',MAX(gmv) gmv,MAX(sales_num) sales_num,COUNT(*) n,MAX(gmv IS NOT NULL) valid_g,MAX(sales_num IS NOT NULL) valid_q FROM jq_sale_industry_m'+MONTH_FILTER+' GROUP BY '+KEY_GROUP+') t GROUP BY '+CAT+',y_m,plat'
     cats, rows = {}, []
     for r in query(c, sql):
         path = list(r[:3]); k = cid(path)
@@ -63,7 +65,7 @@ def industry(c):
     rows.sort(key=lambda r: (r[0], r[1], r[2]))
     result = {'categories': sorted(cats.values(), key=lambda c: c['path']), 'rows': rows}
     put(CACHE/'industry.json.gz', result)
-    meta = scalar(c, 'SELECT MIN(y_m),MAX(y_m),MAX(insert_time),COUNT(*) FROM jq_sale_industry_m')[0]
+    meta = scalar(c, 'SELECT MIN(y_m),MAX(y_m),MAX(insert_time),COUNT(*) FROM jq_sale_industry_m'+MONTH_FILTER)[0]
     put(CACHE/'industry-meta.json', {'first': meta[0], 'last': meta[1], 'loaded': str(meta[2]), 'sourceRows': meta[3], 'conflicts': conflicts})
     print('industry', len(cats), 'categories', len(rows), 'monthly rows', flush=True)
 
@@ -90,7 +92,7 @@ def grouped(c, kind):
         print(kind, 'query', root, flush=True)
         if kind=='shop':extra='COUNT(*) n';jsoncols='n'
         else:jsoncols={'brand':'brand_name','price':'band','brandprice':'brand_name,band'}[kind]
-        where='' if root=='__ALL__' else ' WHERE jq_cate1='+c.escape(root)
+        where=MONTH_FILTER if root=='__ALL__' else MONTH_FILTER+' AND jq_cate1='+c.escape(root)
         inner='SELECT '+CAT+',y_m,plat,'+extra+',SUM(gmv) gmv_sum,SUM(sales_num) sales_sum FROM '+table+where+' GROUP BY '+CAT+',y_m,plat'+(','+dims if dims else '')
         sql='SELECT '+CAT+',y_m,COMPRESS(JSON_ARRAYAGG(JSON_ARRAY(y_m,plat,'+jsoncols+',gmv_sum,sales_sum))) FROM ('+inner+') x GROUP BY '+CAT+',y_m ORDER BY '+CAT+',y_m'
         current=None;category_rows=[]
@@ -116,7 +118,7 @@ def grouped(c, kind):
     allfiles=list((CACHE/kind).glob('*.json.gz'))
     nfiles=len(allfiles)
     count=sum(len(json.loads(gzip.decompress(f.read_bytes()))) for f in allfiles)
-    meta = scalar(c, 'SELECT MIN(y_m),MAX(y_m),MAX(insert_time) FROM '+table)[0]
+    meta = scalar(c, 'SELECT MIN(y_m),MAX(y_m),MAX(insert_time) FROM '+table+MONTH_FILTER)[0]
     put(CACHE/(kind+'-meta.json'), {'first': meta[0], 'last': meta[1], 'loaded': str(meta[2]), 'rows': count, 'categories': nfiles})
     print(kind, 'DONE', nfiles, count, flush=True)
 

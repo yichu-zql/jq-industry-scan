@@ -61,8 +61,8 @@ test("real custom worker prices and cached stages stay in selected cross-root sc
     ids: [a.id, b.id],
     plats: [0, 1, 2],
     startYear: 2024,
-    endYear: 2026,
-    cutoff: 9,
+    endYear: Math.floor(manifest.last / 100),
+    cutoff: manifest.last % 100,
   };
   const w = new BrowserWorker(
     new URL("../lib/trend-worker.js", import.meta.url),
@@ -88,7 +88,7 @@ test("real custom worker prices and cached stages stay in selected cross-root sc
     const path = manifest.files.price[id];
     const rows = JSON.parse(zlib.gunzipSync(fs.readFileSync("data/" + path)));
     for (const r of rows)
-      if (r[0] >= 202601 && r[0] <= 202609 && Number.isFinite(r[3]))
+      if (r[0] >= filter.endYear * 100 + 1 && r[0] <= manifest.last && Number.isFinite(r[3]))
         priceRows.push(r);
   }
   const expected = priceRows.reduce((s, r) => s + r[3], 0);

@@ -3,6 +3,7 @@ $ErrorActionPreference='Stop'
 $env:GIT_TERMINAL_PROMPT='0'
 $env:GCM_INTERACTIVE='never'
 $projectRoot=Split-Path -Parent $PSScriptRoot
+$previousCutoff=$env:JQ_CUTOFF
 Set-Location -LiteralPath $projectRoot
 $privatePath=Join-Path $projectRoot '.private'
 $lockPath=Join-Path $privatePath 'refresh.lock'
@@ -27,6 +28,10 @@ try {
     $env:PYTHONIOENCODING='utf-8'
     $cfg=@{host=$stored.Host;port=3306;user=$stored.User;database='spider';password=([PSCredential]::new($stored.User,$stored.Password)).GetNetworkCredential().Password}
     $inputJson=$cfg | ConvertTo-Json -Compress
+    $targetMonth=$inputJson | & $python scripts/check_month.py
+    if($LASTEXITCODE -ne 0){throw 'Source month not ready. Keeping the current release.'}
+    if("$targetMonth" -notmatch '^[0-9]{6}$'){throw 'Invalid snapshot cutoff'}
+    $env:JQ_CUTOFF="$targetMonth"
     $signature=$inputJson | & $python scripts/signature.py
     if($LASTEXITCODE -ne 0){throw 'Source signature query failed'}
     $sigPath=Join-Path $privatePath 'source-signature.json'
@@ -55,6 +60,8 @@ try {
     if($LASTEXITCODE -ne 0){throw 'Distribution summary build failed'}
     & $python scripts/build_competition.py
     if($LASTEXITCODE -ne 0){throw 'Competition cube build failed'}
+    & node scripts/build-competition-fast.mjs
+    if($LASTEXITCODE -ne 0){throw 'Competition primary-band build failed'}
     & $python scripts/build_report.py
     if($LASTEXITCODE -ne 0){throw 'Report evidence build failed'}
     & npm.cmd run check
@@ -87,6 +94,7 @@ try {
     exit 1
 } finally {
     $inputJson=$null;$cfg=$null
+    $env:JQ_CUTOFF=$previousCutoff
     if($transcriptStarted){Stop-Transcript | Out-Null}
     if($lockStream){$lockStream.Dispose()}
 }

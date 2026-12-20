@@ -1,12 +1,13 @@
 import fs from "node:fs";
 import { performance } from "node:perf_hooks";
+import { shift } from "../lib/metrics.js";
 import { BrowserWorker } from "../tests/worker-shim.mjs";
 const m = JSON.parse(fs.readFileSync("data/manifest.json"));
 const w = new BrowserWorker(
   new URL("../lib/analysis-worker.js", import.meta.url),
 );
 const files = m.files.brand.scope_all
-  .filter((x) => x.month >= 202410 && x.month <= 202609)
+  .filter((x) => x.month >= shift(m.last, -23) && x.month <= m.last)
   .map((x) => ({ id: "scope_all", url: "http://localhost/data/" + x.path }));
 let seq = 0,
   pending = new Map(),
@@ -39,8 +40,8 @@ const run = async (plats) => {
       id,
       kind: "brand",
       files,
-      start: 202510,
-      end: 202609,
+      start: shift(m.last, -11),
+      end: m.last,
       plats,
     });
   });

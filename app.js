@@ -1,5 +1,5 @@
-import { selectedPeriod, setYearRange } from "./lib/time-range.js?v=2.6.1";
-import { mountDistribution } from "./lib/bubble-view.js?v=2.6.1";
+import { selectedPeriod, setYearRange } from "./lib/time-range.js?v=2.6.2";
+import { mountDistribution } from "./lib/bubble-view.js?v=2.6.2";
 import {
   spark,
   segments,
@@ -10,7 +10,7 @@ import {
   installViewportTableHeaders,
   COLORS,
   brandColor,
-} from "./lib/presentation.js?v=2.6.1";
+} from "./lib/presentation.js?v=2.6.2";
 const VERSION = document.querySelector('meta[name="app-version"]').content;
 import {
   PLATFORMS,
@@ -73,7 +73,39 @@ let competitionWorker = null,
   competitionTimer = null,
   competitionPending = false;
 const competitionJobs = new Map();
-function competitionPriceData(bands) {
+async function competitionPriceData(bands) {
+  // Only complete scopes have a price annotation for each ranked brand.
+  // Selected prices and partial scopes must still go through the exact worker.
+  const fast = manifest.primaryBands;
+  if (
+    !bands.length &&
+    S.end === manifest.last &&
+    fast?.sourceVersion === manifest.version &&
+    fast.last === S.end &&
+    ["month", "ytd", "mat"].includes(S.mode)
+  ) {
+    const selected = new Set(ids());
+    const scope = Object.keys(fast.paths).find((key) => {
+      const list = manifest.scopes[key]?.ids;
+      return list?.length === selected.size && list.every((id) => selected.has(id));
+    });
+    if (scope) {
+      const path = fast.paths[scope];
+      const signal = activeController.signal;
+      const key = S.plats.reduce((mask, p) => mask | (1 << p), 0) + "|" + S.mode;
+      try {
+        if (!leaderCache.has(path))
+          leaderCache.set(path, await jsonFile("./data/" + path, signal));
+        const mainBands = leaderCache.get(path)[key];
+        if (mainBands) return { mainBands };
+      } catch (err) {
+        if (signal.aborted || err.name === "AbortError") throw err;
+        // A failed optional download must not turn an unknown band into zero.
+      }
+      if (signal.aborted || S.competitionBands?.length)
+        throw new DOMException("请求已取消", "AbortError");
+    }
+  }
   if (!competitionWorker) {
     competitionWorker = new Worker(
       new URL("./lib/competition-worker.js?v=" + VERSION, import.meta.url),
@@ -309,7 +341,7 @@ function persist() {
   try {
     localStorage.setItem(
       "jq-scan-v2",
-      JSON.stringify({ version: 1, state: S }),
+      JSON.stringify({ version: 1, state: S, latest: manifest.last }),
     );
   } catch {}
 }
@@ -1343,7 +1375,7 @@ async function render() {
     else if (S.view === "competition") await competitionReference(t);
     else if (S.view === "brand") await brandReference(t);
     else if (S.view === "trends") {
-      trendsModule = await import("./lib/trend-view.js?v=2.6.1");
+      trendsModule = await import("./lib/trend-view.js?v=2.6.2");
       if (t !== token) return;
       trendsModule.mountTrends({
         element: $("main"),
@@ -1391,7 +1423,7 @@ function resetLocal() {
 document.addEventListener("table-page", () => addBarsToNew());
 document.addEventListener("click", (e) => {
   if (e.target.closest("#one-page-open")) {
-    import("./lib/report-view.js?v=2.6.1")
+    import("./lib/report-view.js?v=2.6.2")
       .then(({ openBrief }) =>
         openBrief({
           manifest,
@@ -1771,6 +1803,15 @@ async function boot() {
     setupAnalysisWorker();
     setupWorker();
     manifest = await jsonFile("./data/manifest.json?version=" + Date.now());
+    // Keep explicitly chosen historical/custom ranges. Users who were already
+    // following the latest available month continue to do so on each update.
+    if (["month", "ytd", "mat"].includes(S.mode) && S.end) {
+      try {
+        const saved = JSON.parse(localStorage.getItem("jq-scan-v2"));
+        const prior = saved?.latest ?? manifest.previousLast;
+        if (S.end === prior && S.end < manifest.last) S.end = manifest.last;
+      } catch {}
+    }
     const initialEnd = Math.min(
       manifest.last,
       Math.max(manifest.first, S.end || manifest.last),

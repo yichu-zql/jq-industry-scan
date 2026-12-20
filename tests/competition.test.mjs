@@ -70,8 +70,8 @@ test("published competition cubes match original records for multi-band, platfor
   );
   for (const [start, end, bands, plats] of [
     [202501, 202512, [6, 7], [0, 1, 2]],
-    [202609, 202609, [0], [0]],
-    [202401, 202609, [0, 8], [1, 2]],
+    [m.last, m.last, [0], [0]],
+    [202401, m.last, [0, 8], [1, 2]],
   ]) {
     const d = await summarizeCompetition(
       bands.map((b) => chunks[b]).filter(Boolean),

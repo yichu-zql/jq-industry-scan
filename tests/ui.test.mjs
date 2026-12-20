@@ -161,6 +161,9 @@ test("real snapshot: hierarchy, matrix, date, category and all six page paths", 
       document.querySelector("#main").dataset.view === "competition",
   );
   assert.ok(document.querySelector("#competition-table tbody tr"));
+  assert.ok(requests.some((m) => m.type === "load" && m.url.includes("/primary-bands/")));
+  assert.ok(!requests.some((m) => m.type === "competition"),
+    "latest full-scope competition uses cached primary bands instead of all cubes");
   t.diagnostic(
     "Whole-industry competition render, local files: " +
       document.querySelector("#main").dataset.renderMs +

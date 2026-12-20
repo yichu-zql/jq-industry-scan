@@ -112,7 +112,9 @@ test("trend UI local filters, stale export guard, editable downloads and remount
   document
     .querySelector('[data-trend-download="channels"][data-format="csv"]')
     .click();
-  assert.match(await downloads.at(-1).text(), /2025年1—9月/);
+  const cutoff = manifest.last % 100;
+  const label = cutoff === 12 ? "2025年" : `2025年1—${cutoff}月`;
+  assert.ok((await downloads.at(-1).text()).includes(`"${label}"`));
   assert.ok(!document.querySelector(".trend-svg").textContent.includes("NaN"));
   cancelTrends();
   mountTrends(ctx);
